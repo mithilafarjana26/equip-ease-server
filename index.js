@@ -2,8 +2,12 @@ import express from 'express'
 import cors from 'cors'
 import { MongoClient, ObjectId } from 'mongodb';
 import 'dotenv/config'
+import Stripe from 'stripe'
 const app = express()
 const port = process.env.PORT||5000
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
+
 app.use(cors())
 app.use(express.json())
 
@@ -25,7 +29,7 @@ const myDB = connectMongo.db("equip-ease-server");
 const allUsers = myDB.collection("user");
 const allCategories = myDB.collection("categories");
 const allApplications = myDB.collection("application");
-
+const payments = myDB.collection("payments");
 
 
 //user
@@ -35,6 +39,13 @@ app.get('/user',async(req,res)=>{
   res.send(result)
 })
 
+//user realted payment
+app.get('/user/:id/premium',async(req,res)=>{
+  const id=req.params.id
+  const query={_id:new ObjectId(id)}
+  const result=await allUsers.findOne(query,{projection:{premium:1}})
+  res.send(result)
+})
 
 // equipment api
 app.post('/categories',async(req,res)=>{
@@ -59,9 +70,16 @@ app.get('/categories', async (req, res) => {
             category,
             brand,
             price,
-            search
+            search,
+            managerId
         } = req.query;
 
+
+        //manager 
+
+         if(managerId){
+    query.managerId=managerId
+  }
         // Equipment Name Filter
         if (equipmentName) {
             query.equipmentName = {
@@ -223,6 +241,62 @@ app.get('/application/count',async(req,res)=>{
 
   res.send({count:result})
 })
+
+
+//payment and user premium
+app.post('/payments/checkout-verify',async(req,res)=>{
+  const {sessionId} = req.body
+  if(!sessionId){
+    return res.send({success:false,message:'session id is required'})
+  }
+
+  //retrive checkout_session
+  const {status,
+        customer_email,
+        metadata,
+      payment_intent,
+      payment_status} = await stripe.checkout.sessions.retrieve(sessionId);
+ 
+ //1 verify 
+ if (status === 'complete' && payment_status === 'paid'){
+
+const sessionQuery = {sessionId}
+const existingPayment=await payments.findOne(sessionQuery)
+  
+
+if(existingPayment){
+  return res.send({success:false,message:'payment already verified'})
+}
+
+
+
+const payment={
+  sessionId,
+  status,
+        customer_email,
+        userId:metadata.userId,
+      payment_intent,
+      payment_status,
+      payment_date:new Date()
+ }
+ 
+ const result = await payments.insertOne(payment)
+ console.log({result})
+ const updatedDoc={
+  $set:{
+    premium:true
+  }
+ }
+ const updatedResult=await allUsers.updateOne({
+  _id:new ObjectId(metadata.userId)
+ },updatedDoc)
+    res.send({success:true,result,updatedResult})
+    return 
+ }
+ 
+   res.send({success:false,message:'verification false'})
+})
+
 
 
 app.get('/', (req, res) => {
