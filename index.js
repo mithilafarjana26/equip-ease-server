@@ -47,6 +47,53 @@ app.get('/user/:id/premium',async(req,res)=>{
   res.send(result)
 })
 
+
+
+// Update User Role
+app.patch('/users/:id/role', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { role } = req.body;
+
+        const allowedRoles = ['customer', 'manager', 'admin'];
+
+        if (!allowedRoles.includes(role)) {
+            return res.status(400).send({
+                success: false,
+                message: 'Invalid role'
+            });
+        }
+
+        const result = await allUsers.updateOne(
+            { _id: new ObjectId(id) },
+            {
+                $set: { role }
+            }
+        );
+
+        if (result.matchedCount === 0) {
+            return res.status(404).send({
+                success: false,
+                message: 'User not found'
+            });
+        }
+
+        res.send({
+            success: true,
+            message: 'User role updated successfully'
+        });
+
+    } catch (error) {
+        console.log(error);
+
+        res.status(500).send({
+            success: false,
+            message: error.message
+        });
+    }
+});
+
+
 // equipment api
 app.post('/categories',async(req,res)=>{
   const newCategories = req.body
@@ -288,6 +335,89 @@ app.get('/my-equipment-rentals/:managerId', async (req, res) => {
 });
 
 
+
+app.get("/admin/all-rentals", async (req, res) => {
+  try {
+    const result = await allApplications.aggregate([
+      {
+        $lookup: {
+          from: "categories",
+          let: { categoryId: "$categoryId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: [
+                    { $toString: "$_id" },
+                    { $toString: "$$categoryId" }
+                  ]
+                }
+              }
+            }
+          ],
+          as: "equipment"
+        }
+      },
+      {
+        $unwind: "$equipment"
+      },
+      {
+        $lookup: {
+          from: "user",
+          let: { userId: "$userId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: [
+                    { $toString: "$_id" },
+                    { $toString: "$$userId" }
+                  ]
+                }
+              }
+            }
+          ],
+          as: "customer"
+        }
+      },
+      {
+        $unwind: {
+          path: "$customer",
+          preserveNullAndEmptyArrays: true
+        }
+      },
+      {
+        $project: {
+          _id: 1,
+
+          customerName: "$customer.name",
+          customerEmail: "$customer.email",
+
+          equipmentName: "$equipment.equipmentName",
+          category: "$equipment.category",
+          image: "$equipment.image",
+          rentalPrice: "$equipment.rentalPrice",
+          location: "$equipment.location",
+
+          rentalDuration: 1,
+          quantity: 1,
+          bookingStatus: 1,
+          paymentStatus: 1
+        }
+      }
+    ]).toArray();
+
+    res.send(result);
+
+  } catch (error) {
+    console.error("All Rentals Error:", error);
+
+    res.status(500).send({
+      success: false,
+      message: error.message
+    });
+  }
+});
 
 
 //payment and user premium
