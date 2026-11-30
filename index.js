@@ -243,6 +243,53 @@ app.get('/application/count',async(req,res)=>{
 })
 
 
+//equipment rental
+
+app.get('/my-equipment-rentals/:managerId', async (req, res) => {
+  try {
+    const managerId = req.params.managerId;
+
+    // Find owner's equipment
+    const equipments = await allCategories
+      .find({ managerId })
+      .toArray();
+
+    const equipmentIds = equipments.map(item => item._id.toString());
+
+    // Find bookings for owner's equipment
+    const rentals = await allApplications
+      .find({
+        categoryId: { $in: equipmentIds }
+      })
+      .toArray();
+
+    // Attach equipment information
+    const result = rentals.map(rental => {
+      const equipment = equipments.find(
+        item => item._id.toString() === rental.categoryId
+      );
+
+      return {
+        ...rental,
+        equipmentName: equipment?.equipmentName,
+        equipmentImage: equipment?.image,
+        equipmentLocation: equipment?.location
+      };
+    });
+
+    res.send(result);
+
+  } catch (error) {
+    res.status(500).send({
+      message: "Failed to get equipment rentals",
+      error: error.message
+    });
+  }
+});
+
+
+
+
 //payment and user premium
 app.post('/payments/checkout-verify',async(req,res)=>{
   const {sessionId} = req.body
