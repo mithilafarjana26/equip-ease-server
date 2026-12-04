@@ -23,6 +23,15 @@ export async function connectToMongoDB() {
   }
 }
 
+
+
+
+
+
+
+
+
+
 const connectMongo=await connectToMongoDB()
 
 const myDB = connectMongo.db("equip-ease-server");
@@ -30,6 +39,64 @@ const allUsers = myDB.collection("user");
 const allCategories = myDB.collection("categories");
 const allApplications = myDB.collection("application");
 const payments = myDB.collection("payments");
+const sessionCollection = myDB.collection("session");
+
+
+//middleware
+
+const verifyToken=async(req,res,next)=>{
+  const authHeader=req.headers.authorization
+  if(!authHeader){
+    res.status(401).send({message:'unauthorized'})
+    return;
+  }
+  const token=authHeader.split(' ')[1]
+  if(!token){
+    res.status(401).send({message:'unauthorized'})
+    return;
+  }
+  const query={token}
+  const session=await sessionCollection .findOne(query)
+  if(!session){
+        res.status(401).send({message:'unauthorized'})
+    return;
+  }
+  const userId=session.userId;
+  const userQuery={_id:new ObjectId(userId)}
+  const user=await allUsers.findOne(userQuery)
+  if(!user){
+     res.status(401).send({message:'unauthorized'})
+    return;
+  }
+req.user=user
+  next()
+}
+
+
+//middleware for customer
+const verifyCustomer = async(req,res,next)=>{
+if(req.user.role !== 'customer'){
+  res.status(403).send({message:'Forbidden'})
+    return;
+}
+next()
+ }
+//middleware for manager
+const verifyManager = async(req,res,next)=>{
+if(req.user.role !== 'manager'){
+  res.status(403).send({message:'Forbidden'})
+    return;
+}
+next()
+ }
+//middleware for admin
+const verifyAdmin = async(req,res,next)=>{
+if(req.user.role !== 'admin'){
+  res.status(403).send({message:'Forbidden'})
+    return;
+}
+next()
+ }
 
 
 //user
@@ -50,7 +117,7 @@ app.get('/user/:id/premium',async(req,res)=>{
 
 
 // Update User Role
-app.patch('/users/:id/role', async (req, res) => {
+app.patch('/users/:id/role',verifyToken, verifyAdmin,async (req, res) => {
     try {
         const { id } = req.params;
         const { role } = req.body;
@@ -95,7 +162,7 @@ app.patch('/users/:id/role', async (req, res) => {
 
 
 // equipment api
-app.post('/categories',async(req,res)=>{
+app.post('/categories',verifyToken,verifyManager,async(req,res)=>{
   const newCategories = req.body
   // console.log(newCategories)
   const result = await allCategories.insertOne(newCategories);
@@ -242,7 +309,7 @@ app.delete('/categories/:id',async(req,res)=>{
 
 //post applicant
 
-app.post('/application',async(req,res)=>{
+app.post('/application',verifyToken,verifyCustomer,async(req,res)=>{
   const newApplication = req.body
 //   console.log(newApplication)
   const result = await allApplications.insertOne(newApplication)
@@ -251,18 +318,46 @@ app.post('/application',async(req,res)=>{
 
 //get applications
 
-app.get('/application',async(req,res)=>{
-    const query ={}
-      if(req.query.applicantId){
-    query.userId=req.query.applicantId
-  }
-  if(req.query.categoryId){
-    query.categoryId=req.query.categoryId
-  }
-      const cursor= allApplications.find(query)
-  const result = await cursor.toArray()
-  res.send(result)
-})
+app.get('/application', verifyToken, async (req, res) => {
+    try {
+        const query = {};
+
+        if (req.query.applicantId) {
+            query.userId = req.query.applicantId;
+        }
+
+        if (req.query.categoryId) {
+            const categoryQuery = {
+                _id: new ObjectId(req.query.categoryId)
+            };
+
+            const category = await allCategories.findOne(categoryQuery);
+
+            if (!category) {
+                return res.status(404).send({
+                    message: 'Equipment not found'
+                });
+            }
+
+            if (category.managerId !== req.user._id.toString() && req.user.role !=='admin') {
+                return res.status(403).send({
+                    message: 'Forbidden access'
+                });
+            }
+
+            query.categoryId = req.query.categoryId;
+        }
+
+        const result = await allApplications.find(query).toArray();
+
+        res.send(result);
+
+    } catch (error) {
+        res.status(500).send({
+            message: error.message
+        });
+    }
+});
 app.delete('/application/:id',async(req,res)=>{
   const id = req.params.id
   const query = {
