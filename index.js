@@ -163,7 +163,11 @@ app.patch('/users/:id/role',verifyToken, verifyAdmin,async (req, res) => {
 
 // equipment api
 app.post('/categories',verifyToken,verifyManager,async(req,res)=>{
-  const newCategories = req.body
+  const newCategories = {
+    ...req.body,
+    managerId: req.user._id.toString(),
+    createdAt: new Date()
+  };
   // console.log(newCategories)
   const result = await allCategories.insertOne(newCategories);
   res.send(result)
@@ -310,7 +314,11 @@ app.delete('/categories/:id',async(req,res)=>{
 //post applicant
 
 app.post('/application',verifyToken,verifyCustomer,async(req,res)=>{
-  const newApplication = req.body
+   const newApplication = {
+    ...req.body,
+    userId: req.user._id.toString(),
+    createdAt: new Date()
+  };
 //   console.log(newApplication)
   const result = await allApplications.insertOne(newApplication)
   res.send(result)
@@ -569,6 +577,79 @@ const payment={
    res.send({success:false,message:'verification false'})
 })
 
+
+
+// Manager Dashboard Stats
+app.get(
+  "/manager/dashboard/stats",
+  verifyToken,
+  verifyManager,
+  async (req, res) => {
+    try {
+      const managerId = req.user._id.toString();
+
+     // Managerequipment
+      const equipments = await allCategories
+        .find({ managerId })
+        .project({ createdAt: 1 })
+        .toArray();
+
+      const equipmentIds = equipments.map(item => item._id.toString());
+
+      const applications = await allApplications
+        .find({
+          categoryId: { $in: equipmentIds }
+        })
+        .project({ createdAt: 1 })
+        .toArray();
+
+      //Daily graph data
+      const dailyStats = {};
+
+      const addToDailyStats = (date, field) => {
+        if (!date) return;
+
+        const day = new Date(date).toISOString().slice(0, 10);
+
+        if (!dailyStats[day]) {
+          dailyStats[day] = {
+            date: day,
+            equipment: 0,
+            applications: 0
+          };
+        }
+
+        dailyStats[day][field]++;
+      };
+
+      equipments.forEach(item => {
+        addToDailyStats(item.createdAt, "equipment");
+      });
+
+      applications.forEach(item => {
+        addToDailyStats(item.createdAt, "applications");
+      });
+
+      const chartData = Object.values(dailyStats)
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      res.status(200).send({
+        success: true,
+        totalEquipment: equipments.length,
+        totalApplications: applications.length,
+        chartData
+      });
+
+    } catch (error) {
+      console.log("Manager Dashboard Error:", error);
+
+      res.status(500).send({
+        success: false,
+        message: error.message
+      });
+    }
+  }
+);
 
 
 app.get('/', (req, res) => {
